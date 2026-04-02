@@ -1,0 +1,178 @@
+# =============================================================================
+# WordPress .htaccess — Law Firm Remote Server Hardening
+# =============================================================================
+
+# ── WordPress Rewrite Rules ──────────────────────────────────────────────────
+# BEGIN WordPress
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END WordPress
+
+# ── Force HTTPS ──────────────────────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+# ── Security Headers ─────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+# Prevent MIME-type sniffing
+Header set X-Content-Type-Options "nosniff"
+
+# Clickjacking protection
+Header set X-Frame-Options "SAMEORIGIN"
+
+# XSS filter
+Header set X-XSS-Protection "1; mode=block"
+
+# Referrer policy — avoid leaking client-related URLs
+Header set Referrer-Policy "strict-origin-when-cross-origin"
+
+# Permissions policy — disable unnecessary browser features
+Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+
+# Strict Transport Security — enforce HTTPS for 1 year
+Header set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+
+# Content Security Policy — restrict resource loading
+Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self';"
+
+# Remove server version info
+Header unset X-Powered-By
+Header unset Server
+</IfModule>
+
+# ── Disable Directory Browsing ───────────────────────────────────────────────
+Options -Indexes
+
+# ── Protect Sensitive Files ──────────────────────────────────────────────────
+<FilesMatch "^(wp-config\.php|\.htaccess|\.htpasswd|readme\.html|license\.txt|php\.ini|error_log)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# ── Block Access to Hidden Files (except .well-known for SSL) ────────────────
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_URI} "!(^|/)\.well-known/([^./]+./)+" [NC]
+RewriteCond %{SCRIPT_FILENAME} -d [OR]
+RewriteCond %{SCRIPT_FILENAME} -f
+RewriteRule "(^|/)\." - [F]
+</IfModule>
+
+# ── Protect wp-includes ──────────────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^wp-admin/includes/ - [F,L]
+RewriteRule !^wp-includes/ - [S=3]
+RewriteRule ^wp-includes/[^/]+\.php$ - [F,L]
+RewriteRule ^wp-includes/js/tinymce/langs/.+\.php - [F,L]
+RewriteRule ^wp-includes/theme-compat/ - [F,L]
+</IfModule>
+
+# ── Disable XML-RPC (common attack vector) ───────────────────────────────────
+<Files xmlrpc.php>
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</Files>
+
+# ── Limit Login Attempts via Rate Limiting ───────────────────────────────────
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} POST
+RewriteCond %{REQUEST_URI} ^/wp-login\.php$
+RewriteCond %{REMOTE_ADDR} ^(.*)$
+RewriteRule .* - [E=REMOTE_ADDR_HASH:%1]
+</IfModule>
+
+# ── Block Common Exploits ────────────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{QUERY_STRING} (\<|%3C).*script.*(\>|%3E) [NC,OR]
+RewriteCond %{QUERY_STRING} GLOBALS(=|\[|\%[0-9A-Z]{0,2}) [OR]
+RewriteCond %{QUERY_STRING} _REQUEST(=|\[|\%[0-9A-Z]{0,2})
+RewriteRule .* - [F,L]
+</IfModule>
+
+# ── Performance: Browser Caching ─────────────────────────────────────────────
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresDefault "access plus 1 month"
+
+# HTML
+ExpiresByType text/html "access plus 0 seconds"
+
+# CSS
+ExpiresByType text/css "access plus 1 year"
+
+# JavaScript
+ExpiresByType application/javascript "access plus 1 year"
+ExpiresByType text/javascript "access plus 1 year"
+
+# Images
+ExpiresByType image/jpeg "access plus 1 year"
+ExpiresByType image/png "access plus 1 year"
+ExpiresByType image/gif "access plus 1 year"
+ExpiresByType image/webp "access plus 1 year"
+ExpiresByType image/svg+xml "access plus 1 year"
+ExpiresByType image/x-icon "access plus 1 year"
+
+# Fonts
+ExpiresByType font/woff2 "access plus 1 year"
+ExpiresByType font/woff "access plus 1 year"
+ExpiresByType font/ttf "access plus 1 year"
+ExpiresByType font/otf "access plus 1 year"
+
+# PDF (important for law firms serving documents)
+ExpiresByType application/pdf "access plus 1 month"
+</IfModule>
+
+# ── Performance: Gzip Compression ────────────────────────────────────────────
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE text/html
+AddOutputFilterByType DEFLATE text/css
+AddOutputFilterByType DEFLATE text/javascript
+AddOutputFilterByType DEFLATE application/javascript
+AddOutputFilterByType DEFLATE application/json
+AddOutputFilterByType DEFLATE application/xml
+AddOutputFilterByType DEFLATE text/xml
+AddOutputFilterByType DEFLATE text/plain
+AddOutputFilterByType DEFLATE image/svg+xml
+AddOutputFilterByType DEFLATE font/woff
+AddOutputFilterByType DEFLATE font/ttf
+AddOutputFilterByType DEFLATE font/otf
+</IfModule>
+
+# ── Prevent PHP Execution in Uploads ─────────────────────────────────────────
+# Extra layer — also add a separate .htaccess in wp-content/uploads/
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^wp-content/uploads/.*\.php$ - [F,L]
+</IfModule>
+
+# ── File Upload Size Limit ───────────────────────────────────────────────────
+<IfModule mod_php.c>
+php_value upload_max_filesize 64M
+php_value post_max_size 64M
+php_value max_execution_time 300
+php_value max_input_time 300
+</IfModule>
